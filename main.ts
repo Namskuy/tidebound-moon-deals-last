@@ -1,4 +1,4 @@
-// TIDEBOUND — The Moon Deals Last: hand-in program (Node 22, stdlib only).
+// PRISMFALL — Duel of the Shattered Sky: hand-in program (Node 22, stdlib only).
 //
 // The game itself is the static site in game/ (index.html plus ES modules,
 // no library, no network). This program copies game/ and screenshots/ from
@@ -38,7 +38,7 @@ const caps: DossierCaps = {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log('TIDEBOUND hand-in written: game/, screenshots/, dossier.json');
+  console.log('PRISMFALL hand-in written: game/, screenshots/, dossier.json');
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   console.error(`main.ts: no dossier.json written: ${err.message}`);

@@ -1,95 +1,84 @@
-// Tiny WebAudio synth: plucked strings, card flips, lantern chimes.
-// No audio files, everything is generated. Starts on first user gesture.
+// Synthesized Web Audio: no files, no network. A soft prism pad
+// under card slides, counter chimes and clash thuds.
 
 let ctx = null;
 let muted = false;
+let padNodes = null;
 
-export function setMuted(value) { muted = value; }
+export function unlockAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  startPad();
+}
+
+export function toggleMute() {
+  muted = !muted;
+  if (ctx) muted ? ctx.suspend() : ctx.resume();
+  return muted;
+}
 export function isMuted() { return muted; }
 
-function ensureContext() {
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
-  }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
+function startPad() {
+  const gain = ctx.createGain();
+  gain.gain.value = 0.035;
+  gain.connect(ctx.destination);
+  const notes = [220, 277.18, 329.63, 440];
+  padNodes = notes.map((f, i) => {
+    const osc = ctx.createOscillator();
+    osc.type = i % 2 ? 'triangle' : 'sine';
+    osc.frequency.value = f;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.07 + i * 0.03;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 3;
+    lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+    osc.connect(gain); osc.start(); lfo.start();
+    return osc;
+  });
 }
 
-function pluck(freq, when, dur = 0.35, gain = 0.16, type = 'triangle') {
-  const ac = ensureContext();
-  if (!ac || muted) return;
-  const osc = ac.createOscillator();
-  const g = ac.createGain();
+function tone(freq, dur, type = 'sine', vol = 0.16, slideTo = null, delay = 0) {
+  if (!ctx || muted) return;
+  const t = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, when);
-  g.gain.setValueAtTime(0, when);
-  g.gain.linearRampToValueAtTime(gain, when + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-  osc.connect(g).connect(ac.destination);
-  osc.start(when);
-  osc.stop(when + dur + 0.05);
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.start(t); osc.stop(t + dur + 0.02);
 }
 
-function noiseBurst(when, dur = 0.09, gain = 0.1, freq = 1800) {
-  const ac = ensureContext();
-  if (!ac || muted) return;
-  const len = Math.floor(ac.sampleRate * dur);
-  const buffer = ac.createBuffer(1, len, ac.sampleRate);
+function noiseBurst(dur, vol, freq) {
+  if (!ctx || muted) return;
+  const n = Math.floor(ctx.sampleRate * dur);
+  const buffer = ctx.createBuffer(1, n, ctx.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-  const src = ac.createBufferSource();
-  src.buffer = buffer;
-  const filter = ac.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.value = freq;
-  const g = ac.createGain();
-  g.gain.value = gain;
-  src.connect(filter).connect(g).connect(ac.destination);
-  src.start(when);
+  for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const src = ctx.createBufferSource(); src.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = freq;
+  const gain = ctx.createGain(); gain.gain.value = vol;
+  src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  src.start();
 }
-
-const SCALE = [262, 294, 330, 392, 440, 523, 587, 659];
 
 export const sfx = {
-  unlock() { ensureContext(); },
-  deal() { const ac = ensureContext(); if (ac) noiseBurst(ac.currentTime, 0.07, 0.07, 2400); },
-  playCard() {
-    const ac = ensureContext(); if (!ac) return;
-    noiseBurst(ac.currentTime, 0.1, 0.12, 1500);
-    pluck(392, ac.currentTime + 0.03, 0.2, 0.08);
-  },
-  flip() { const ac = ensureContext(); if (ac) noiseBurst(ac.currentTime, 0.12, 0.1, 3000); },
-  winTrick(streak = 0) {
-    const ac = ensureContext(); if (!ac) return;
-    const base = 3 + Math.min(streak, 3);
-    pluck(SCALE[base], ac.currentTime, 0.3, 0.14);
-    pluck(SCALE[base + 2], ac.currentTime + 0.09, 0.4, 0.14);
-  },
-  loseTrick() {
-    const ac = ensureContext(); if (!ac) return;
-    pluck(220, ac.currentTime, 0.35, 0.12, 'sine');
-    pluck(196, ac.currentTime + 0.12, 0.45, 0.12, 'sine');
-  },
-  eclipse() {
-    const ac = ensureContext(); if (!ac) return;
-    pluck(1046, ac.currentTime, 0.7, 0.1, 'sine');
-    pluck(784, ac.currentTime + 0.15, 0.8, 0.1, 'sine');
-    noiseBurst(ac.currentTime, 0.4, 0.05, 600);
-  },
-  streak() {
-    const ac = ensureContext(); if (!ac) return;
-    [523, 659, 784, 1046].forEach((f, i) => pluck(f, ac.currentTime + i * 0.08, 0.4, 0.13));
-  },
-  winMatch() {
-    const ac = ensureContext(); if (!ac) return;
-    [392, 523, 659, 784, 1046].forEach((f, i) => pluck(f, ac.currentTime + i * 0.14, 0.7, 0.15));
-  },
-  loseMatch() {
-    const ac = ensureContext(); if (!ac) return;
-    [392, 330, 262, 196].forEach((f, i) => pluck(f, ac.currentTime + i * 0.2, 0.7, 0.13, 'sine'));
-  },
-  select() { const ac = ensureContext(); if (ac) pluck(587, ac.currentTime, 0.12, 0.06); },
-  denied() { const ac = ensureContext(); if (ac) pluck(147, ac.currentTime, 0.2, 0.1, 'square'); },
+  select() { tone(660, 0.08, 'triangle', 0.08, 880); },
+  slide() { noiseBurst(0.18, 0.10, 2400); tone(330, 0.16, 'sine', 0.06, 520); },
+  flip() { noiseBurst(0.10, 0.12, 3600); },
+  play() { tone(196, 0.22, 'triangle', 0.20, 392); noiseBurst(0.12, 0.08, 1200); },
+  hit() { noiseBurst(0.16, 0.22, 700); tone(110, 0.18, 'sine', 0.22, 55); },
+  counter() { tone(880, 0.14, 'triangle', 0.16); tone(1318, 0.22, 'triangle', 0.16, null, 0.07); },
+  resonance() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.13, null, i * 0.06)); },
+  heal() { tone(523, 0.3, 'sine', 0.12, 784); },
+  death() { tone(392, 0.4, 'sawtooth', 0.07, 98); noiseBurst(0.3, 0.10, 500); },
+  heroHit() { tone(87, 0.35, 'sine', 0.3, 43); noiseBurst(0.25, 0.18, 400); },
+  turn() { tone(440, 0.12, 'triangle', 0.10, 587); },
+  win() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.45, 'triangle', 0.16, null, i * 0.11)); },
+  loss() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.5, 'triangle', 0.14, null, i * 0.16)); },
 };
